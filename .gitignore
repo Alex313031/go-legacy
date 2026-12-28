@@ -28,6 +28,7 @@ _testmain.go
 /misc/cgo/life/run.out
 /misc/cgo/stdio/run.out
 /misc/cgo/testso/main
+/out/
 /pkg/
 /src/*.*/
 /src/_artifacts/
