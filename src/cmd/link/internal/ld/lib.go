@@ -1542,8 +1542,7 @@ func (ctxt *Link) hostlink() {
 		argv = append(argv, wlPrefix+"nxcompat")
 
 		if !isMSVC {
-			peMajorVersion := PeMinimumTargetMajorVersion
-			peMinorVersion := PeMinimumTargetMinorVersion
+			peMajorVersion, peMinorVersion := peMinimumTargetVersion(ctxt.Arch)
 			if peMajorVersion >= 10 && !isLLD &&
 				!peHasLoadConfigDirectorySupport(ctxt.Arch, argv[0]) {
 				// The external linker doesn't support wiring up

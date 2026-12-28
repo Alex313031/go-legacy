@@ -281,12 +281,23 @@ type IMAGE_LOAD_CONFIG_DIRECTORY64 struct {
 	GuardMemcpyFunctionPointer               uint64
 }
 
-// The loaders of Windows 7, 8 and 8.1 refuse an image stamped for a newer
-// Windows.
-const (
-	PeMinimumTargetMajorVersion = 6
-	PeMinimumTargetMinorVersion = 1
-)
+// peMinimumTargetVersion returns the oldest Windows the image is stamped
+// for. A loader refuses an image stamped for a newer Windows than its own.
+//
+// 386 images are stamped 5.1, Windows XP, and amd64 images 5.2, Windows XP
+// x64 and Server 2003, and arm64 images 10.0, Windows 10, the first Windows
+// of each architecture.
+func peMinimumTargetVersion(arch *sys.Arch) (major, minor int) {
+	switch arch.Family {
+	case sys.I386:
+		return 5, 1
+	case sys.AMD64:
+		return 5, 2
+	case sys.ARM64:
+		return 10, 0
+	}
+	return 6, 1
+}
 
 // DOS stub that prints out
 // "This program cannot be run in DOS mode."
@@ -1116,18 +1127,19 @@ func (f *peFile) writeOptionalHeader(ctxt *Link) {
 	oh.SectionAlignment = uint32(PESECTALIGN)
 	oh64.FileAlignment = uint32(PEFILEALIGN)
 	oh.FileAlignment = uint32(PEFILEALIGN)
-	oh64.MajorOperatingSystemVersion = PeMinimumTargetMajorVersion
-	oh.MajorOperatingSystemVersion = PeMinimumTargetMajorVersion
-	oh64.MinorOperatingSystemVersion = PeMinimumTargetMinorVersion
-	oh.MinorOperatingSystemVersion = PeMinimumTargetMinorVersion
+	peMajorVersion, peMinorVersion := peMinimumTargetVersion(ctxt.Arch)
+	oh64.MajorOperatingSystemVersion = uint16(peMajorVersion)
+	oh.MajorOperatingSystemVersion = uint16(peMajorVersion)
+	oh64.MinorOperatingSystemVersion = uint16(peMinorVersion)
+	oh.MinorOperatingSystemVersion = uint16(peMinorVersion)
 	oh64.MajorImageVersion = 1
 	oh.MajorImageVersion = 1
 	oh64.MinorImageVersion = 0
 	oh.MinorImageVersion = 0
-	oh64.MajorSubsystemVersion = PeMinimumTargetMajorVersion
-	oh.MajorSubsystemVersion = PeMinimumTargetMajorVersion
-	oh64.MinorSubsystemVersion = PeMinimumTargetMinorVersion
-	oh.MinorSubsystemVersion = PeMinimumTargetMinorVersion
+	oh64.MajorSubsystemVersion = uint16(peMajorVersion)
+	oh.MajorSubsystemVersion = uint16(peMajorVersion)
+	oh64.MinorSubsystemVersion = uint16(peMinorVersion)
+	oh.MinorSubsystemVersion = uint16(peMinorVersion)
 	oh64.SizeOfImage = f.nextSectOffset
 	oh.SizeOfImage = f.nextSectOffset
 	oh64.SizeOfHeaders = uint32(PEFILEHEADR)
