@@ -1,0 +1,98 @@
+From: Alex313031 <alex313031@gmail.com>
+Date: Mon, 28 Dec 2026 10:54:41 -0600
+Subject: [PATCH] runtime: let programs start on Windows Vista
+
+Go 1.21 made a crashing program end through RaiseFailFastException, which
+the runtime imports from kernel32.dll. Windows 7 added that function, and
+the loader of an earlier Windows refuses a program that imports a function
+kernel32.dll lacks, so no Go program starts on Windows Vista.
+
+Let Go programs start on Windows Vista. Look the function up at startup
+instead of importing it. Where it is missing, a crash exits with status 2,
+as it did in Go 1.20 and earlier.
+
+	                       before                 after
+	-----------------------------------------------------------------------
+	Windows Vista          program refused,       program runs; a crash
+	                       "entry point not       exits with status 2
+	                       found"
+	-----------------------------------------------------------------------
+	Windows 7 and later    program runs           program runs
+
+Gate: presence (RaiseFailFastException in kernel32.dll) | Remembered: Y
+
+diff --git a/src/runtime/os_windows.go b/src/runtime/os_windows.go
+index 0616e53f..1106449c 100644
+--- a/src/runtime/os_windows.go
++++ b/src/runtime/os_windows.go
+@@ -46,7 +46,6 @@ const (
+ //go:cgo_import_dynamic runtime._PostQueuedCompletionStatus PostQueuedCompletionStatus%4 "kernel32.dll"
+ //go:cgo_import_dynamic runtime._QueryPerformanceCounter QueryPerformanceCounter%1 "kernel32.dll"
+ //go:cgo_import_dynamic runtime._QueryPerformanceFrequency QueryPerformanceFrequency%1 "kernel32.dll"
+-//go:cgo_import_dynamic runtime._RaiseFailFastException RaiseFailFastException%3 "kernel32.dll"
+ //go:cgo_import_dynamic runtime._ResumeThread ResumeThread%1 "kernel32.dll"
+ //go:cgo_import_dynamic runtime._RtlLookupFunctionEntry RtlLookupFunctionEntry%3 "kernel32.dll"
+ //go:cgo_import_dynamic runtime._RtlVirtualUnwind  RtlVirtualUnwind%8 "kernel32.dll"
+@@ -105,7 +104,6 @@ var (
+ 	_PostQueuedCompletionStatus,
+ 	_QueryPerformanceCounter,
+ 	_QueryPerformanceFrequency,
+-	_RaiseFailFastException,
+ 	_ResumeThread,
+ 	_RtlLookupFunctionEntry,
+ 	_RtlVirtualUnwind,
+@@ -130,6 +128,11 @@ var (
+ 	_WriteFile,
+ 	_ stdFunction
+ 
++	// RaiseFailFastException arrived in Windows 7, so it is looked up at
++	// startup rather than imported: the loader of an earlier Windows
++	// refuses a program that imports a function kernel32.dll lacks.
++	_RaiseFailFastException stdFunction
++
+ 	// Use ProcessPrng to generate cryptographically random data.
+ 	_ProcessPrng stdFunction
+ 
+@@ -151,6 +154,7 @@ var (
+ var (
+ 	advapi32dll         = [...]uint16{'a', 'd', 'v', 'a', 'p', 'i', '3', '2', '.', 'd', 'l', 'l', 0}
+ 	bcryptprimitivesdll = [...]uint16{'b', 'c', 'r', 'y', 'p', 't', 'p', 'r', 'i', 'm', 'i', 't', 'i', 'v', 'e', 's', '.', 'd', 'l', 'l', 0}
++	kernel32dll         = [...]uint16{'k', 'e', 'r', 'n', 'e', 'l', '3', '2', '.', 'd', 'l', 'l', 0}
+ 	ntdlldll            = [...]uint16{'n', 't', 'd', 'l', 'l', '.', 'd', 'l', 'l', 0}
+ 	powrprofdll         = [...]uint16{'p', 'o', 'w', 'r', 'p', 'r', 'o', 'f', '.', 'd', 'l', 'l', 0}
+ 	winmmdll            = [...]uint16{'w', 'i', 'n', 'm', 'm', '.', 'd', 'l', 'l', 0}
+@@ -292,6 +296,12 @@ func cpu_isProcessorFeaturePresent(processorFeature uint32) bool {
+ }
+ 
+ func loadOptionalSyscalls() {
++	k32 := windowsLoadSystemLib(kernel32dll[:])
++	if k32 == 0 {
++		throw("kernel32.dll not found")
++	}
++	_RaiseFailFastException = windowsFindfunc(k32, []byte("RaiseFailFastException\000"))
++
+ 	if bcryptPrimitives := windowsLoadSystemLib(bcryptprimitivesdll[:]); bcryptPrimitives != 0 {
+ 		_ProcessPrng = windowsFindfunc(bcryptPrimitives, []byte("ProcessPrng\000"))
+ 	}
+diff --git a/src/runtime/signal_windows.go b/src/runtime/signal_windows.go
+index 3423a660..8d4ca6a6 100644
+--- a/src/runtime/signal_windows.go
++++ b/src/runtime/signal_windows.go
+@@ -443,9 +443,17 @@ func crash() {
+ 
+ // dieFromException raises an exception that bypasses all exception handlers.
+ // This provides the expected exit status for the shell.
++// It returns where the exception cannot be raised, and every caller then
++// exits.
+ //
+ //go:nosplit
+ func dieFromException(info *windows.ExceptionRecord, r *windows.Context) {
++	if _RaiseFailFastException == nil {
++		// Before Windows 7 there is no RaiseFailFastException. Return,
++		// and the caller exits with status 2, as Go did before it
++		// raised the exception (Go 1.20 and earlier).
++		return
++	}
+ 	if info == nil {
+ 		gp := getg()
+ 		if gp.sig != 0 {

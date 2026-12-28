@@ -1,0 +1,41 @@
+From: Alex313031 <alex313031@gmail.com>
+Date: Mon, 28 Dec 2026 10:54:41 -0600
+Subject: [PATCH] net: let sockets work on Windows Vista
+
+Go makes every socket with WSA_FLAG_NO_HANDLE_INHERIT, which Windows 7
+Service Pack 1 added. Patch 0007 makes sockets without the flag on Windows
+7 before Service Pack 1 only, so on Windows Vista, which lacks the flag
+too, every socket fails.
+
+Let Windows Vista make sockets. Widen the version check of patch 0007 to
+every Windows before Windows 7 Service Pack 1.
+
+	                       before                 after
+	-----------------------------------------------------------------------
+	Windows Vista          every socket fails     sockets work
+	-----------------------------------------------------------------------
+	Windows 7 and later    sockets work           sockets work
+
+Gate: version (before Windows 7 Service Pack 1) | Remembered: Y
+
+diff --git a/src/net/sock_windows.go b/src/net/sock_windows.go
+index eb26731f..fa335df3 100644
+--- a/src/net/sock_windows.go
++++ b/src/net/sock_windows.go
+@@ -11,12 +11,12 @@ import (
+ 	"syscall"
+ )
+ 
+-// kernelLacksNoHandleInherit reports whether ws2_32 lacks the flag, as Windows
+-// 7 before Service Pack 1 does. Elsewhere a refusal comes from a provider and
+-// stands.
++// kernelLacksNoHandleInherit reports whether ws2_32 lacks the flag, which
++// Windows 7 Service Pack 1 added: Windows 7 before it, Windows Vista and
++// earlier. Elsewhere a refusal comes from a provider and stands.
+ var kernelLacksNoHandleInherit = sync.OnceValue(func() bool {
+ 	major, minor, build := windows.KernelVersion()
+-	return major == 6 && minor == 1 && build < 7601
++	return major < 6 || major == 6 && (minor == 0 || minor == 1 && build < 7601)
+ })
+ 
+ func maxListenerBacklog() int {

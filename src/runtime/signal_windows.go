@@ -443,9 +443,17 @@ func crash() {
 
 // dieFromException raises an exception that bypasses all exception handlers.
 // This provides the expected exit status for the shell.
+// It returns where the exception cannot be raised, and every caller then
+// exits.
 //
 //go:nosplit
 func dieFromException(info *windows.ExceptionRecord, r *windows.Context) {
+	if _RaiseFailFastException == nil {
+		// Before Windows 7 there is no RaiseFailFastException. Return,
+		// and the caller exits with status 2, as Go did before it
+		// raised the exception (Go 1.20 and earlier).
+		return
+	}
 	if info == nil {
 		gp := getg()
 		if gp.sig != 0 {

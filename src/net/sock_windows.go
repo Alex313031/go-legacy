@@ -11,12 +11,12 @@ import (
 	"syscall"
 )
 
-// kernelLacksNoHandleInherit reports whether ws2_32 lacks the flag, as Windows
-// 7 before Service Pack 1 does. Elsewhere a refusal comes from a provider and
-// stands.
+// kernelLacksNoHandleInherit reports whether ws2_32 lacks the flag, which
+// Windows 7 Service Pack 1 added: Windows 7 before it, Windows Vista and
+// earlier. Elsewhere a refusal comes from a provider and stands.
 var kernelLacksNoHandleInherit = sync.OnceValue(func() bool {
 	major, minor, build := windows.KernelVersion()
-	return major == 6 && minor == 1 && build < 7601
+	return major < 6 || major == 6 && (minor == 0 || minor == 1 && build < 7601)
 })
 
 func maxListenerBacklog() int {
